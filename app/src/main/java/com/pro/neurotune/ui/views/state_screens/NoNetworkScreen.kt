@@ -16,7 +16,11 @@ import androidx.compose.ui.unit.dp
 
 
 @Composable
-fun NoNetworkScreen(modifier: Modifier = Modifier, message: String = "No internet connection") {
+fun NoNetworkScreen(
+    modifier: Modifier = Modifier,
+    message: String = "No internet connection",
+    onRetry: () -> Unit
+) {
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
@@ -31,7 +35,7 @@ fun NoNetworkScreen(modifier: Modifier = Modifier, message: String = "No interne
             Spacer(modifier = Modifier.height(8.dp))
             Text(message, style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = { /* Retry action */ }) {
+            Button(onClick = onRetry) {
                 Text("Retry")
             }
         }

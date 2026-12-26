@@ -1,4 +1,4 @@
-package com.pro.neurotune.hilt
+package com.pro.neurotune.di
 
 import com.pro.neurotune.data.repository.MusicRepositoryImpl
 import com.pro.neurotune.domain.repository.MusicRepository
