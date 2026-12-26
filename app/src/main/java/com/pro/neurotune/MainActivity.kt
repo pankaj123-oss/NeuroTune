@@ -24,13 +24,14 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.pro.neurotune.service.MusicService
 import com.pro.neurotune.domain.Model.PlayerState
+import com.pro.neurotune.service.MusicService
 import com.pro.neurotune.ui.views.NeuroTuneHomeView
 import com.pro.neurotune.ui.views.NeuroTuneViewModel
 import com.pro.neurotune.ui.views.SongEvent
 import com.pro.neurotune.ui.views.song_screen.EqualizerDialog
 import com.pro.neurotune.ui.views.song_screen.SongScreen
+import com.pro.neurotune.ui.views.state_screens.SplashScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#121429"))
         setContent {
             var showEqualizerDialog by remember { mutableStateOf(false) }
             val playbackState by viewModel.musicControllerUiState.collectAsState()
@@ -121,19 +123,27 @@ class MainActivity : ComponentActivity() {
                 startDestination = if (intent?.action == ACTION_OPEN_NOW_PLAYING) {
                     "SongScreen"
                 } else {
-                    "NeuroTuneOffline"
+                    "SplashScreen"
                 }
             ) {
+                composable("SplashScreen") {
+                    SplashScreen(
+                        onSplashFinished = {
+                            controller.navigate("NeuroTuneOffline") {
+                                popUpTo("SplashScreen") { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
                 composable("NeuroTuneOffline") {
                     NeuroTuneHomeView(
                         viewModel = viewModel,
                         onSongClick = { song ->
                             musicService?.playQueue(librarySongs, song)
-                            controller.navigate("SongScreen")
                         },
                         onPlaylistSongClick = { playlistSongs, song ->
                             musicService?.playQueue(playlistSongs, song)
-                            controller.navigate("SongScreen")
                         },
                         onAudioPermissionResolved = { requestPermissionForNotification() },
                         onNavigateToSongScreen = {
@@ -152,7 +162,9 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 musicService?.play()
                             }
-                        }
+                        },
+                        onEvent = ::onSongEvent,
+                        onOpenEqualizer = { showEqualizerDialog = true }
                     )
                 }
 

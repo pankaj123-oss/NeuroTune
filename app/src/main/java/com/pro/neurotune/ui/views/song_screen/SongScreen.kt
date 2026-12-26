@@ -2,13 +2,17 @@ package com.pro.neurotune.ui.views.song_screen
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
@@ -31,8 +35,13 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
@@ -40,12 +49,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import coil.compose.rememberAsyncImagePainter
 import com.pro.neurotune.R
 import com.pro.neurotune.domain.Model.MusicControllerUiState
 import com.pro.neurotune.domain.Model.PlayerState
 import com.pro.neurotune.domain.Model.Song
 import com.pro.neurotune.ui.views.SongEvent
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 val RoundedVinylShape = object : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
@@ -76,31 +88,94 @@ fun SongScreen(
 ) {
     val song = ui.currentSong
     if (song != null) {
-        SongScreenContent(
-            song = song,
-            isPlaying = ui.playerState == PlayerState.PLAYING,
-            isShuffleEnabled = ui.isShuffleEnabled,
-            isRepeatOneEnabled = ui.isRepeatOneEnabled,
-            isFavorite = isFavorite,
-            onToggleFavorite = onToggleFavorite,
-            onOpenEqualizer = onOpenEqualizer,
-            current = ui.currentPosition,
-            total = ui.totalDuration,
-            onPlayPause = {
-                onEvent(
-                    if (ui.playerState == PlayerState.PLAYING)
-                        SongEvent.PauseSong
-                    else
-                        SongEvent.ResumeSong
-                )
-            },
-            onPrev = { onEvent(SongEvent.SkipToPreviousSong) },
-            onNext = { onEvent(SongEvent.SkipToNextSong) },
-            onToggleShuffle = { onEvent(SongEvent.ToggleShuffle) },
-            onToggleRepeat = { onEvent(SongEvent.ToggleRepeat) },
-            onSeek = { pos -> onEvent(SongEvent.SeekSongToPosition(pos.toLong())) },
-            onBack = onBack
-        )
+        val offsetY = remember { Animatable(0f) }
+        val scope = rememberCoroutineScope()
+
+        val dragProgress = (1f - offsetY.value / 600f).coerceIn(0f, 1f)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = offsetY.value
+                    alpha = (1f - (offsetY.value / 1200f)).coerceIn(0.2f, 1f)
+                }
+                .pointerInput(Unit) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var totalX = 0f
+                        var totalY = 0f
+                        var isDragging = false
+                        while (true) {
+                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (isDragging) {
+                                    val velocityY = tracker.calculateVelocity().y
+                                    val shouldDismiss = velocityY > 1000f || offsetY.value > 280f
+                                    scope.launch {
+                                        if (shouldDismiss) {
+                                            offsetY.animateTo(2000f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                            onBack()
+                                        } else {
+                                            offsetY.animateTo(0f, animationSpec = tween(250, easing = FastOutSlowInEasing))
+                                        }
+                                    }
+                                }
+                                break
+                            }
+                            val delta = change.position - change.previousPosition
+                            totalX += delta.x
+                            totalY += delta.y
+                            if (!isDragging) {
+                                val pastSlop = abs(totalX) > touchSlop || abs(totalY) > touchSlop
+                                if (pastSlop && abs(totalX) > abs(totalY)) {
+                                    break
+                                }
+                                if (pastSlop && abs(totalY) > abs(totalX) && totalY > 0) {
+                                    isDragging = true
+                                }
+                            }
+                            if (isDragging) {
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                val newOffset = (offsetY.value + delta.y).coerceAtLeast(0f)
+                                scope.launch { offsetY.snapTo(newOffset) }
+                            }
+                        }
+                    }
+                }
+        ) {
+            SongScreenContent(
+                song = song,
+                isPlaying = ui.playerState == PlayerState.PLAYING,
+                isShuffleEnabled = ui.isShuffleEnabled,
+                isRepeatOneEnabled = ui.isRepeatOneEnabled,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
+                onOpenEqualizer = onOpenEqualizer,
+                current = ui.currentPosition,
+                total = ui.totalDuration,
+                onPlayPause = {
+                    onEvent(
+                        if (ui.playerState == PlayerState.PLAYING)
+                            SongEvent.PauseSong
+                        else
+                            SongEvent.ResumeSong
+                    )
+                },
+                onPrev = { onEvent(SongEvent.SkipToPreviousSong) },
+                onNext = { onEvent(SongEvent.SkipToNextSong) },
+                onToggleShuffle = { onEvent(SongEvent.ToggleShuffle) },
+                onToggleRepeat = { onEvent(SongEvent.ToggleRepeat) },
+                onSeek = { pos -> onEvent(SongEvent.SeekSongToPosition(pos.toLong())) },
+                onBack = onBack,
+                progress = dragProgress
+            )
+        }
     } else {
         Box(
             modifier = Modifier
@@ -134,7 +209,8 @@ fun SongScreenContent(
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSeek: (Float) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    progress: Float = 1f
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -147,12 +223,12 @@ fun SongScreenContent(
         if (isPortrait) {
             PortraitLayout(
                 song, isPlaying, isShuffleEnabled, isRepeatOneEnabled, isFavorite, onToggleFavorite, onOpenEqualizer, current, total,
-                onPlayPause, onPrev, onNext, onToggleShuffle, onToggleRepeat, onSeek, onBack
+                onPlayPause, onPrev, onNext, onToggleShuffle, onToggleRepeat, onSeek, onBack, progress
             )
         } else {
             LandscapeLayout(
                 song, isPlaying, isShuffleEnabled, isRepeatOneEnabled, isFavorite, onToggleFavorite, onOpenEqualizer, current, total,
-                onPlayPause, onPrev, onNext, onToggleShuffle, onToggleRepeat, onSeek, onBack
+                onPlayPause, onPrev, onNext, onToggleShuffle, onToggleRepeat, onSeek, onBack, progress
             )
         }
     }
@@ -175,14 +251,24 @@ private fun PortraitLayout(
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSeek: (Float) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    progress: Float = 1f
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 24.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp, bottom = 4.dp)
+                .width(38.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(White.copy(alpha = 0.45f))
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -216,6 +302,7 @@ private fun PortraitLayout(
             AlbumArt(
                 painter = rememberAsyncImagePainter(song.albumArtUri),
                 isPlaying = isPlaying,
+                progress = progress,
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(1f)
@@ -257,7 +344,8 @@ private fun LandscapeLayout(
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSeek: (Float) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    progress: Float = 1f
 ) {
     Row(
         modifier = Modifier
@@ -268,6 +356,15 @@ private fun LandscapeLayout(
             modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp, bottom = 4.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(White.copy(alpha = 0.45f))
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -293,6 +390,7 @@ private fun LandscapeLayout(
             AlbumArt(
                 painter = rememberAsyncImagePainter(song.albumArtUri),
                 isPlaying = isPlaying,
+                progress = progress,
                 modifier = Modifier
                     .weight(1f)
                     .aspectRatio(1f)
@@ -371,7 +469,7 @@ fun PlayerSeekBar(
     total: Long,
     onSeek: (Float) -> Unit
 ) {
-    var sliderPosition by remember { mutableStateOf(current.toFloat()) }
+    var sliderPosition by remember { mutableFloatStateOf(current.toFloat()) }
     var isUserSeeking by remember { mutableStateOf(false) }
 
     LaunchedEffect(current, isUserSeeking) {
@@ -502,6 +600,7 @@ fun PlayerControls(
 fun AlbumArt(
     painter: Painter,
     isPlaying: Boolean,
+    progress: Float = 1f,
     modifier: Modifier = Modifier
 ) {
     val rotation = remember { Animatable(0f) }
@@ -520,24 +619,50 @@ fun AlbumArt(
         }
     }
 
-    Box(
-        modifier = modifier.clip(RoundedVinylShape)
-    ) {
-        Image(
-            painter = painterResource(R.drawable.vinyl_background),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().rotate(rotation.value)
-        )
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val clampedProgress = progress.coerceIn(0f, 1f)
 
-        Image(
-            painter = painter,
-            contentDescription = null,
+        val fullWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val fullHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+
+        val miniSizePx = with(density) { 44.dp.toPx() }
+        val targetScale = (miniSizePx / fullWidthPx).coerceIn(0.12f, 0.35f)
+        val scale = lerp(targetScale, 1f, clampedProgress)
+
+        val shiftX = with(density) { -(fullWidthPx * 0.40f) }
+        val translationX = lerp(shiftX, 0f, clampedProgress)
+
+        val shiftY = with(density) { (fullHeightPx * 0.50f) }
+        val translationY = lerp(shiftY, 0f, clampedProgress)
+
+        Box(
             modifier = Modifier
-                .fillMaxSize(0.55f)
-                .align(Alignment.Center)
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.translationX = translationX
+                    this.translationY = translationY
+                }
                 .clip(RoundedVinylShape)
-                .rotate(rotation.value)
-        )
+        ) {
+            Image(
+                painter = painterResource(R.drawable.vinyl_background),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().rotate(rotation.value)
+            )
+
+            Image(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize(0.55f)
+                    .align(Alignment.Center)
+                    .clip(RoundedVinylShape)
+                    .rotate(rotation.value)
+            )
+        }
     }
 }
 

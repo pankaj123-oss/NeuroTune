@@ -1,55 +1,42 @@
-# NeuroTune
+# NeuroTune 🎵
 
-NeuroTune is an Android music player for browsing and playing audio stored on your device. It is built with Kotlin and Jetpack Compose, with Media3 ExoPlayer handling playback.
+NeuroTune is a modern, feature-rich local music player for Android. Built with Kotlin, Jetpack Compose, and Material 3, it provides a gorgeous vinyl-inspired playback experience with fluid gestures, smooth animations, and robust background audio support powered by AndroidX Media3 ExoPlayer.
 
-## Features
+---
 
-- Browse and search the device's audio library
-- Play songs with a queue, previous/next controls, shuffle, and repeat-one
-- Continue playback through a media notification and Android media controls
-- Save and restore the last played song, playback position, and playback modes
-- Mark songs as favorites
-- Create playlists and add or remove songs
-- View song details and album artwork when available
-- Adjust audio effects with the equalizer screen
+## ✨ Key Features
 
-## Requirements
+- **🎬 Animated Splash Screen**: A sleek gradient splash screen featuring an animated app logo, glowing aura, title typography, and dynamic equalizer sound waves.
+- **📀 Draggable Up & Down Music Player Sheet**: Expandable bottom player sheet with real-time gesture dragging, fling velocity detection, backdrop scrim dimming, and system back-gesture support.
+- **✨ Morphing Vinyl Disc Animation**: As you swipe down, the large spinning vinyl album art smoothly shrinks, translates, and docks into the mini player on the bottom-left — and expands back to the center on swipe up!
+- **🎵 Floating Mini Player**: Persistent mini player featuring album art rotation, play/pause controls, and live progress tracking.
+- **🎧 Equalizer & Audio Effects**: Built-in equalizer dialog powered by `AudioEffectsManager` to fine-tune your audio playback.
+- **❤️ Favorites & Custom Playlists**: Mark songs as favorites and organize custom music playlists with Room database persistence.
+- **🎛️ Media3 Background Playback**: Foreground service media session playback with notification controls and state restoration across app launches.
 
-- Android Studio
-- Android SDK 35
-- Android 8.0 (API 26) or newer for running the app
+---
 
-## Build and run
+## 📱 App UI Showcase
 
-1. Clone this repository and open the project in Android Studio.
-2. Let Android Studio sync the Gradle project.
-3. Connect an Android device or start an emulator running API 26 or newer.
-4. Run the `app` configuration.
-5. Grant audio access when prompted so NeuroTune can find music on the device.
+| Splash Screen | Home & Mini Player | Vinyl Player |
+| :---: | :---: | :---: |
+| ![Splash Screen](screenshots/splash.png) | ![Home & Mini Player](screenshots/home.png) | ![Vinyl Player](screenshots/player.png) |
 
-You can also build a debug APK from the project directory:
+---
 
-```bash
-./gradlew assembleDebug
-```
+## 🛠️ Tech Stack
 
-On Windows PowerShell, use:
+- **Language**: Kotlin
+- **UI Toolkit**: Jetpack Compose & Material 3
+- **Audio Playback**: AndroidX Media3 ExoPlayer & MediaSessionService
+- **Local Persistence**: Room Database (Favorites & Playlists)
+- **Preferences**: Preferences DataStore (Playback state & modes)
+- **Dependency Injection**: Hilt
+- **Image Loading**: Coil
 
-```powershell
-.\gradlew.bat assembleDebug
-```
+---
 
-## Tech stack
-
-- Kotlin
-- Jetpack Compose and Material 3
-- AndroidX Media3 ExoPlayer and MediaSession
-- Room for favorites and playlists
-- Preferences DataStore for playback settings and resume state
-- Hilt for dependency injection
-- Coil for image loading
-
-## Project structure
+## 📂 Project Structure
 
 ```text
 app/src/main/java/com/pro/neurotune/
@@ -58,13 +45,40 @@ app/src/main/java/com/pro/neurotune/
 ├── domain/        # App models and repository contracts
 ├── service/       # MediaSessionService, playback, and audio effects
 ├── ui/            # Compose screens, view models, and theme
+│   ├── views/     # Home view, playlists, and song screen / draggable sheet
+│   └── theme/     # Color schemes and typography
 └── utils/         # Shared utilities and UI state types
 ```
 
-## Permissions
+---
 
-NeuroTune requests access to audio files so it can show and play your local music. It also uses foreground media playback and notification permissions to support playback controls outside the app. Permission prompts and availability vary by Android version.
+## 🚀 Requirements & Build
 
-## License
+### Requirements
+- **Android Studio** (Koala or newer recommended)
+- **Android SDK 35** (Compile & Target SDK)
+- **Android 8.0 (API 26)** or newer device/emulator
 
-No license has been added yet. All rights are reserved unless a license is added to this repository.
+### Build and Run
+
+1. Clone this repository and open the project in Android Studio.
+2. Let Android Studio sync the Gradle project dependencies.
+3. Connect an Android device or start an emulator running API 26+.
+4. Run the `app` configuration.
+5. Grant audio file permissions when prompted so NeuroTune can scan and play local music.
+
+To build a debug APK from the terminal:
+
+```bash
+# Linux / macOS
+./gradlew assembleDebug
+
+# Windows PowerShell
+.\gradlew.bat assembleDebug
+```
+
+---
+
+## 📄 License
+
+All rights are reserved. Built with passion for Android development.

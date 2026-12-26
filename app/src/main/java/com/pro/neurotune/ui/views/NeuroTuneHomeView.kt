@@ -5,12 +5,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -27,7 +30,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -48,13 +51,18 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.pro.neurotune.R
 import com.pro.neurotune.data.local.entity.PlaylistEntity
-import com.pro.neurotune.domain.Model.MusicControllerUiState
 import com.pro.neurotune.domain.Model.PlayerState
 import com.pro.neurotune.domain.Model.Song
+import com.pro.neurotune.ui.views.song_screen.DraggablePlayerSheet
+import com.pro.neurotune.ui.views.song_screen.PlayerSheetDimens
+import com.pro.neurotune.ui.views.song_screen.RoundedVinylShape
+import com.pro.neurotune.ui.views.song_screen.SongScreenContent
 import com.pro.neurotune.ui.views.state_screens.NoDataScreen
 import com.pro.neurotune.ui.views.state_screens.NoNetworkScreen
 import com.pro.neurotune.utils.state.ErrorType
 import com.pro.neurotune.utils.state.UiState
+
+private const val FAVORITES_PLAYLIST_ID = Long.MIN_VALUE
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,8 +71,10 @@ fun NeuroTuneHomeView(
     onSongClick: (Song) -> Unit,
     onPlaylistSongClick: (List<Song>, Song) -> Unit,
     onAudioPermissionResolved: () -> Unit,
-    onNavigateToSongScreen: () -> Unit,
-    onPlayPauseToggle: () -> Unit
+    onNavigateToSongScreen: () -> Unit = {},
+    onPlayPauseToggle: () -> Unit = {},
+    onEvent: (SongEvent) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val librarySongs by viewModel.songs.collectAsState()
@@ -81,6 +91,18 @@ fun NeuroTuneHomeView(
     var songForNewPlaylist by remember { mutableStateOf<Song?>(null) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
+
+    val handleSongClick: (Song) -> Unit = { song ->
+        onSongClick(song)
+        isPlayerExpanded = true
+    }
+
+    val handlePlaylistSongClick: (List<Song>, Song) -> Unit = { songs, song ->
+        onPlaylistSongClick(songs, song)
+        isPlayerExpanded = true
+    }
+
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
@@ -105,277 +127,269 @@ fun NeuroTuneHomeView(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    if (!isSearchActive) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.top_bar_icon),
-                            contentDescription = "NeuroTune",
-                            tint = Color.Unspecified
-                        )
-                    }
-                },
-                title = {
-                    if (isSearchActive) {
-                        TextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search songs or artists...", color = Color.Gray) },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                cursorColor = Color(0xFF2F80ED),
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = "Search", tint = Color(0xFF2F80ED))
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        searchQuery = ""
-                                    } else {
-                                        isSearchActive = false
-                                    }
-                                }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close Search", tint = Color.White)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Text(
-                            text = "NeuroTune",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(Color(0xFF2F80ED), Color(0xFF56CCF2))
-                                )
-                            ),
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                actions = {
-                    if (!isSearchActive) {
-                        IconButton(onClick = { isSearchActive = true }) {
-                            Icon(
-                                Icons.Default.Search,
-                                contentDescription = "Search",
-                                tint = Color(0xFF2F80ED)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = {
+                        if (!isSearchActive) {
+                            Image(
+                                painter = painterResource(id = R.drawable.top_bar_icon),
+                                contentDescription = "NeuroTune app icon",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .padding(start = 4.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                             )
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent
-                )
-            )
-        },
-        bottomBar = {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val currentSong = musicUiState.currentSong
-                AnimatedVisibility(
-                    visible = currentSong != null,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
-                ) {
-                    currentSong?.let { song ->
-                        FloatingMiniPlayer(
-                            song = song,
-                            isPlaying = musicUiState.playerState == PlayerState.PLAYING,
-                            currentPosition = musicUiState.currentPosition,
-                            totalDuration = musicUiState.totalDuration,
-                            onPlayPauseClick = onPlayPauseToggle,
-                            onClick = onNavigateToSongScreen
-                        )
-                    }
-                }
-
-                BottomNavBar(
-                    selectedItem = 0,
-                    onItemSelected = { index ->
-                        if (index == 1) {
-                            onNavigateToSongScreen()
+                    },
+                    title = {
+                        if (isSearchActive) {
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search songs or artists...", color = Color.Gray) },
+                                singleLine = true,
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = Color(0xFF2F80ED),
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                ),
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = "Search", tint = Color(0xFF2F80ED))
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            searchQuery = ""
+                                        } else {
+                                            isSearchActive = false
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Close Search", tint = Color.White)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Text(
+                                text = "NeuroTune",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(Color(0xFF2F80ED), Color(0xFF56CCF2))
+                                    )
+                                ),
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                    }
-                )
-            }
-        },
-        containerColor = Color(0xFF121429)
-    ) { padding ->
-
-        if (permissionDenied) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Allow audio access to browse and play music on this device.",
-                        color = Color.White,
-                        modifier = Modifier.padding(24.dp)
+                    },
+                    actions = {
+                        if (!isSearchActive) {
+                            IconButton(onClick = { isSearchActive = true }) {
+                                Icon(
+                                    Icons.Default.Search,
+                                    contentDescription = "Search",
+                                    tint = Color(0xFF2F80ED)
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent
                     )
-                    Button(onClick = { permissionLauncher.launch(audioPermission) }) {
-                        Text("Try again")
+                )
+            },
+            bottomBar = {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (musicUiState.currentSong != null) {
+                        Spacer(modifier = Modifier.height(PlayerSheetDimens.MiniPlayerHeight))
                     }
+
+                    BottomNavBar(
+                        selectedItem = if (selectedTab == HomeTab.PLAYLISTS) 1 else 0,
+                        onItemSelected = { index ->
+                            selectedPlaylistId = null
+                            viewModel.selectTab(
+                                if (index == 1) HomeTab.PLAYLISTS else HomeTab.ALL
+                            )
+                        }
+                    )
                 }
-            }
-        } else when (val state = screenState) {
-            is UiState.Loading -> {
+            },
+            containerColor = Color(0xFF121429)
+        ) { padding ->
+
+            if (permissionDenied) {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(padding),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFF2F80ED))
-                }
-            }
-
-            is UiState.Success -> {
-                val songs = state.data
-                val filteredSongs = remember(songs, searchQuery) {
-                    if (searchQuery.isBlank()) {
-                        songs
-                    } else {
-                        songs.filter { song ->
-                            song.title.contains(searchQuery, ignoreCase = true) ||
-                                    song.artist.contains(searchQuery, ignoreCase = true)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "Allow audio access to browse and play music on this device.",
+                            color = Color.White,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                        Button(onClick = { permissionLauncher.launch(audioPermission) }) {
+                            Text("Try again")
                         }
                     }
                 }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                ) {
-                    // Filter Chips Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            } else when (val state = screenState) {
+                is UiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        FilterChip(
-                            selected = selectedTab == HomeTab.ALL,
-                            onClick = { viewModel.selectTab(HomeTab.ALL) },
-                            label = { Text("All Songs") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF2F80ED),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color(0xFF2B2D3A),
-                                labelColor = Color.White.copy(alpha = 0.7f)
-                            )
-                        )
-                        FilterChip(
-                            selected = selectedTab == HomeTab.FAVORITES,
-                            onClick = { viewModel.selectTab(HomeTab.FAVORITES) },
-                            label = { Text("Favorites (${favoriteSongIds.size})") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Favorite,
-                                    contentDescription = null,
-                                    tint = if (selectedTab == HomeTab.FAVORITES) Color.White else Color.Red,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF2F80ED),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color(0xFF2B2D3A),
-                                labelColor = Color.White.copy(alpha = 0.7f)
-                            )
-                        )
-                        FilterChip(
-                            selected = selectedTab == HomeTab.PLAYLISTS,
-                            onClick = { viewModel.selectTab(HomeTab.PLAYLISTS) },
-                            label = { Text("Playlists (${playlists.size})") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF2F80ED),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color(0xFF2B2D3A),
-                                labelColor = Color.White.copy(alpha = 0.7f)
-                            )
-                        )
-                    }
-
-                    val displaySongs = remember(filteredSongs, selectedTab, favoriteSongIds) {
-                        when (selectedTab) {
-                            HomeTab.ALL -> filteredSongs
-                            HomeTab.FAVORITES -> filteredSongs.filter { it.id in favoriteSongIds }
-                            HomeTab.PLAYLISTS -> emptyList()
-                        }
-                    }
-
-                    if (selectedTab == HomeTab.PLAYLISTS) {
-                        playlists.firstOrNull { it.playlistId == selectedPlaylistId }?.let { playlist ->
-                            PlaylistDetailView(
-                                playlist = playlist,
-                                allSongs = librarySongs,
-                                viewModel = viewModel,
-                                onBack = { selectedPlaylistId = null },
-                                onSongClick = onPlaylistSongClick
-                            )
-                        } ?: PlaylistsView(
-                            playlists = playlists,
-                            onCreatePlaylist = { songForNewPlaylist = null; showCreatePlaylistDialog = true },
-                            onDeletePlaylist = { viewModel.deletePlaylist(it.playlistId) },
-                            onPlaylistClick = { selectedPlaylistId = it.playlistId }
-                        )
-                    } else if (displaySongs.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (searchQuery.isNotBlank()) "No songs found for \"$searchQuery\""
-                                else if (selectedTab == HomeTab.FAVORITES) "No favorite songs yet"
-                                else "No songs available",
-                                color = Color.White.copy(alpha = 0.7f),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
-                    } else {
-                        ColumnSongList(
-                            songs = displaySongs,
-                            onSongClick = onSongClick,
-                            onSongDetails = { selectedSongForDetails = it },
-                            isFavorite = { viewModel.isFavorite(it.id) },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            onAddToPlaylist = { selectedSongForPlaylist = it },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        CircularProgressIndicator(color = Color(0xFF2F80ED))
                     }
                 }
-            }
 
-            is UiState.Error -> when (state.type) {
-                ErrorType.NO_NETWORK -> NoNetworkScreen(
-                    message = state.message,
-                    onRetry = viewModel::loadSongs
-                )
-
-                ErrorType.NO_DATA -> NoDataScreen(
-                    message = state.message,
-                    onRetry = {
-                        viewModel.loadSongs()
+                is UiState.Success -> {
+                    val songs = state.data
+                    val filteredSongs = remember(songs, searchQuery) {
+                        if (searchQuery.isBlank()) {
+                            songs
+                        } else {
+                            songs.filter { song ->
+                                song.title.contains(searchQuery, ignoreCase = true) ||
+                                        song.artist.contains(searchQuery, ignoreCase = true)
+                            }
+                        }
                     }
-                )
 
-                else -> NoDataScreen(
-                    message = state.message,
-                    onRetry = viewModel::loadSongs
-                )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                    ) {
+                        val displaySongs = remember(filteredSongs, selectedTab) {
+                            when (selectedTab) {
+                                HomeTab.ALL -> filteredSongs
+                                HomeTab.PLAYLISTS -> emptyList()
+                            }
+                        }
+
+                        if (selectedTab == HomeTab.PLAYLISTS) {
+                            if (selectedPlaylistId == FAVORITES_PLAYLIST_ID) {
+                                FavoritesPlaylistDetailView(
+                                    allSongs = librarySongs,
+                                    favoriteSongIds = favoriteSongIds,
+                                    viewModel = viewModel,
+                                    onBack = { selectedPlaylistId = null },
+                                    onSongClick = handlePlaylistSongClick
+                                )
+                            } else {
+                                playlists.firstOrNull { it.playlistId == selectedPlaylistId }?.let { playlist ->
+                                    PlaylistDetailView(
+                                        playlist = playlist,
+                                        allSongs = librarySongs,
+                                        viewModel = viewModel,
+                                        onBack = { selectedPlaylistId = null },
+                                        onSongClick = handlePlaylistSongClick
+                                    )
+                                } ?: PlaylistsView(
+                                    playlists = playlists,
+                                    favoriteCount = favoriteSongIds.size,
+                                    onCreatePlaylist = { songForNewPlaylist = null; showCreatePlaylistDialog = true },
+                                    onDeletePlaylist = { viewModel.deletePlaylist(it.playlistId) },
+                                    onFavoritesClick = { selectedPlaylistId = FAVORITES_PLAYLIST_ID },
+                                    onPlaylistClick = { selectedPlaylistId = it.playlistId }
+                                )
+                            }
+                        } else if (displaySongs.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (searchQuery.isNotBlank()) "No songs found for \"$searchQuery\"" else "No songs available",
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        } else {
+                            ColumnSongList(
+                                songs = displaySongs,
+                                onSongClick = handleSongClick,
+                                onSongDetails = { selectedSongForDetails = it },
+                                isFavorite = { viewModel.isFavorite(it.id) },
+                                onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                onAddToPlaylist = { selectedSongForPlaylist = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+
+                is UiState.Error -> when (state.type) {
+                    ErrorType.NO_NETWORK -> NoNetworkScreen(
+                        message = state.message,
+                        onRetry = viewModel::loadSongs
+                    )
+
+                    ErrorType.NO_DATA -> NoDataScreen(
+                        message = state.message,
+                        onRetry = {
+                            viewModel.loadSongs()
+                        }
+                    )
+
+                    else -> NoDataScreen(
+                        message = state.message,
+                        onRetry = viewModel::loadSongs
+                    )
+                }
             }
+        }
+
+        val currentPlayingSong = musicUiState.currentSong
+        if (currentPlayingSong != null) {
+            DraggablePlayerSheet(
+                expanded = isPlayerExpanded,
+                onExpandedChange = { isPlayerExpanded = it },
+                collapsedContent = {
+                    FloatingMiniPlayer(
+                        song = currentPlayingSong,
+                        isPlaying = musicUiState.playerState == PlayerState.PLAYING,
+                        currentPosition = musicUiState.currentPosition,
+                        totalDuration = musicUiState.totalDuration,
+                        onPlayPauseClick = onPlayPauseToggle,
+                        onClick = { isPlayerExpanded = true }
+                    )
+                },
+                expandedContent = { progress ->
+                    SongScreenContent(
+                        song = currentPlayingSong,
+                        isPlaying = musicUiState.playerState == PlayerState.PLAYING,
+                        isShuffleEnabled = musicUiState.isShuffleEnabled,
+                        isRepeatOneEnabled = musicUiState.isRepeatOneEnabled,
+                        isFavorite = viewModel.isFavorite(currentPlayingSong.id),
+                        onToggleFavorite = { viewModel.toggleFavorite(currentPlayingSong) },
+                        onOpenEqualizer = onOpenEqualizer,
+                        current = musicUiState.currentPosition,
+                        total = musicUiState.totalDuration,
+                        onPlayPause = onPlayPauseToggle,
+                        onPrev = { onEvent(SongEvent.SkipToPreviousSong) },
+                        onNext = { onEvent(SongEvent.SkipToNextSong) },
+                        onToggleShuffle = { onEvent(SongEvent.ToggleShuffle) },
+                        onToggleRepeat = { onEvent(SongEvent.ToggleRepeat) },
+                        onSeek = { pos -> onEvent(SongEvent.SeekSongToPosition(pos.toLong())) },
+                        onBack = { isPlayerExpanded = false },
+                        progress = progress
+                    )
+                }
+            )
         }
     }
 
@@ -436,7 +450,7 @@ fun NeuroTuneHomeView(
                 }
             },
             confirmButton = {
-                    TextButton(onClick = {
+                TextButton(onClick = {
                     songForNewPlaylist = selectedSongForPlaylist
                     selectedSongForPlaylist = null
                     showCreatePlaylistDialog = true
@@ -501,8 +515,10 @@ fun NeuroTuneHomeView(
 @Composable
 fun PlaylistsView(
     playlists: List<PlaylistEntity>,
+    favoriteCount: Int,
     onCreatePlaylist: () -> Unit,
     onDeletePlaylist: (PlaylistEntity) -> Unit,
+    onFavoritesClick: () -> Unit,
     onPlaylistClick: (PlaylistEntity) -> Unit
 ) {
     Column(
@@ -532,57 +548,44 @@ fun PlaylistsView(
             }
         }
 
-        if (playlists.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No playlists created yet. Click \"New Playlist\" to start!",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(playlists, key = PlaylistEntity::playlistId) { playlist ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onPlaylistClick(playlist) },
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF2B2D3A)),
-                        shape = RoundedCornerShape(12.dp)
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item(key = "favorites") {
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onFavoritesClick),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2B2D3A)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = playlist.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Custom Playlist",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.6f)
-                                )
-                            }
-                            IconButton(onClick = { onDeletePlaylist(playlist) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete Playlist",
-                                    tint = Color.Red.copy(alpha = 0.8f)
-                                )
-                            }
+                        Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFE57373))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Favorite Songs", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("$favoriteCount songs", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            items(playlists, key = { it.playlistId }) { playlist ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onPlaylistClick(playlist) },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF2B2D3A)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(playlist.name, color = Color.White, fontWeight = FontWeight.Medium)
+                        IconButton(onClick = { onDeletePlaylist(playlist) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Playlist", tint = Color.Gray)
                         }
                     }
                 }
@@ -592,44 +595,97 @@ fun PlaylistsView(
 }
 
 @Composable
-private fun PlaylistDetailView(
+fun FavoritesPlaylistDetailView(
+    allSongs: List<Song>,
+    favoriteSongIds: Set<Long>,
+    viewModel: NeuroTuneViewModel,
+    onBack: () -> Unit,
+    onSongClick: (List<Song>, Song) -> Unit
+) {
+    val favoriteSongs = remember(allSongs, favoriteSongIds) {
+        allSongs.filter { favoriteSongIds.contains(it.id) }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.Close, contentDescription = "Back", tint = Color.White)
+            }
+            Text("Favorite Songs", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+
+        if (favoriteSongs.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No favorite songs added yet", color = Color.Gray)
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(favoriteSongs, key = { it.id }) { song ->
+                    SongListItem(
+                        song = song,
+                        isFavorite = true,
+                        onToggleFavorite = { viewModel.toggleFavorite(song) },
+                        modifier = Modifier.clickable { onSongClick(favoriteSongs, song) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PlaylistDetailView(
     playlist: PlaylistEntity,
     allSongs: List<Song>,
     viewModel: NeuroTuneViewModel,
     onBack: () -> Unit,
     onSongClick: (List<Song>, Song) -> Unit
 ) {
-    val songIds by remember(playlist.playlistId) {
-        viewModel.playlistSongIds(playlist.playlistId)
-    }.collectAsState(initial = emptyList())
-    val songsById = allSongs.associateBy(Song::id)
-    val songs = remember(songIds, songsById) { songIds.mapNotNull(songsById::get) }
+    val songIdsFlow = remember(playlist.playlistId) { viewModel.playlistSongIds(playlist.playlistId) }
+    val songIds by songIdsFlow.collectAsState(initial = emptyList())
+    val playlistSongs = remember(allSongs, songIds) {
+        val set = songIds.toSet()
+        allSongs.filter { set.contains(it.id) }
+    }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text(playlist.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.Close, contentDescription = "Back", tint = Color.White)
+                }
+                Text(playlist.name, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+            }
         }
-        if (songs.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (songIds.isEmpty()) "This playlist is empty" else "Playlist songs are unavailable on this device",
-                    color = Color.White.copy(alpha = 0.7f)
-                )
+
+        if (playlistSongs.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("No songs in this playlist", color = Color.Gray)
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(songs, key = Song::id) { song ->
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(playlistSongs, key = { it.id }) { song ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onSongClick(songs, song) }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSongClick(playlistSongs, song) }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(song.title, color = Color.White, maxLines = 1)
-                            Text(song.artist, color = Color.White.copy(alpha = 0.65f), maxLines = 1)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(song.title, color = Color.White, fontWeight = FontWeight.Medium)
+                            Text(song.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
                         }
                         IconButton(onClick = { viewModel.removeSongFromPlaylist(playlist.playlistId, song.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Remove from playlist", tint = Color.Red)
+                            Icon(Icons.Default.Delete, contentDescription = "Remove", tint = Color.Gray)
                         }
                     }
                 }
@@ -648,134 +704,107 @@ fun ColumnSongList(
     onAddToPlaylist: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(
-        modifier = modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(modifier = modifier) {
+        items(songs, key = { it.id }) { song ->
+            SongListItem(
+                song = song,
+                isFavorite = isFavorite(song),
+                onToggleFavorite = { onToggleFavorite(song) },
+                onSongDetails = { onSongDetails(song) },
+                onAddToPlaylist = { onAddToPlaylist(song) },
+                modifier = Modifier.clickable { onSongClick(song) }
+            )
+        }
+    }
+}
+
+@Composable
+fun SongListItem(
+    song: Song,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onSongDetails: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    var showMenu by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        items(songs, key = Song::id) { song ->
-            var menuExpanded by remember { mutableStateOf(false) }
-            val fav = isFavorite(song)
+        AsyncImage(
+            model = song.albumArtUri,
+            contentDescription = "Album Art",
+            contentScale = ContentScale.Crop,
+            placeholder = painterResource(id = R.drawable.vinyl_background),
+            error = painterResource(id = R.drawable.vinyl_background),
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF23253B))
+        )
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSongClick(song) },
-                color = Color.Transparent
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = song.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        IconButton(onClick = onToggleFavorite) {
+            Icon(
+                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "Favorite",
+                tint = if (isFavorite) Color.Red else Color.White.copy(alpha = 0.6f)
+            )
+        }
+
+        Box {
+            IconButton(onClick = { showMenu = true }) {
+                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White.copy(alpha = 0.6f))
+            }
+
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { showMenu = false },
+                modifier = Modifier.background(Color(0xFF2B2D3A))
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = song.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (fav) {
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Favorite,
-                                        contentDescription = "Favorite",
-                                        tint = Color.Red,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                if (onSongDetails != null) {
+                    DropdownMenuItem(
+                        text = { Text("Details", color = Color.White) },
+                        leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, tint = Color.White) },
+                        onClick = {
+                            showMenu = false
+                            onSongDetails()
                         }
-
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "More options",
-                                    tint = Color.White
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                modifier = Modifier.background(Color(0xFF2B2D3A))
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Play", color = Color.White) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSongClick(song)
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2F80ED)
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (fav) "Remove from Favorites" else "Add to Favorites", color = Color.White) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onToggleFavorite(song)
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (fav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                            contentDescription = null,
-                                            tint = Color.Red
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Add to Playlist", color = Color.White) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onAddToPlaylist(song)
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.PlaylistAdd,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2F80ED)
-                                        )
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Song Details", color = Color.White) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onSongDetails(song)
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Default.Info,
-                                            contentDescription = null,
-                                            tint = Color(0xFF2F80ED)
-                                        )
-                                    }
-                                )
-                            }
+                    )
+                }
+                if (onAddToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Add to Playlist", color = Color.White) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null, tint = Color.White) },
+                        onClick = {
+                            showMenu = false
+                            onAddToPlaylist()
                         }
-                    }
+                    )
                 }
             }
         }
@@ -787,47 +816,55 @@ fun BottomNavBar(
     selectedItem: Int,
     onItemSelected: (Int) -> Unit
 ) {
-    val items = listOf("Home", "Play")
+    val items = listOf("Home", "Playlists")
     val icons = listOf(
         Icons.Default.Home,
-        Icons.Default.PlayArrow
+        Icons.AutoMirrored.Filled.PlaylistAdd
     )
 
-    NavigationBar(
-        containerColor = Color(0xFF2B2D3A),
-        tonalElevation = 8.dp
-    ) {
-        items.forEachIndexed { index, label ->
-            NavigationBarItem(
-                selected = selectedItem == index,
-                onClick = { onItemSelected(index) },
-                icon = {
-                    Box {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.08f))
+        )
+
+        NavigationBar(
+            containerColor = Color(0xFF181A30),
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets.navigationBars
+        ) {
+            items.forEachIndexed { index, label ->
+                val isSelected = selectedItem == index
+                NavigationBarItem(
+                    selected = isSelected,
+                    onClick = { onItemSelected(index) },
+                    icon = {
                         Icon(
                             imageVector = icons[index],
                             contentDescription = label,
+                            modifier = Modifier.size(24.dp)
                         )
-
-                        if (index == 1) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(Color.Red, CircleShape)
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-2).dp)
-                            )
-                        }
-                    }
-                },
-                label = {
-                    Text(
-                        text = label,
-                        color = Color.White,
-                        fontSize = 12.sp
-                    )
-                },
-                alwaysShowLabel = true
-            )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            letterSpacing = 0.3.sp
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Color(0xFF56CCF2),
+                        selectedTextColor = Color(0xFF56CCF2),
+                        indicatorColor = Color(0xFF2F80ED).copy(alpha = 0.25f),
+                        unselectedIconColor = Color.White.copy(alpha = 0.45f),
+                        unselectedTextColor = Color.White.copy(alpha = 0.45f)
+                    ),
+                    alwaysShowLabel = true
+                )
+            }
         }
     }
 }
@@ -842,6 +879,22 @@ fun FloatingMiniPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val miniRotation = remember { Animatable(0f) }
+
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            miniRotation.animateTo(
+                targetValue = miniRotation.value + 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(3000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                )
+            )
+        } else {
+            miniRotation.stop()
+        }
+    }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -860,17 +913,31 @@ fun FloatingMiniPlayer(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AsyncImage(
-                    model = song.albumArtUri,
-                    contentDescription = "Album Art",
-                    contentScale = ContentScale.Crop,
-                    placeholder = painterResource(id = R.drawable.vinyl_background),
-                    error = painterResource(id = R.drawable.vinyl_background),
+                Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF121429))
-                )
+                        .clip(RoundedVinylShape)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.vinyl_background),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .rotate(miniRotation.value)
+                    )
+                    AsyncImage(
+                        model = song.albumArtUri,
+                        contentDescription = "Album Art",
+                        contentScale = ContentScale.Crop,
+                        placeholder = painterResource(id = R.drawable.vinyl_background),
+                        error = painterResource(id = R.drawable.vinyl_background),
+                        modifier = Modifier
+                            .fillMaxSize(0.55f)
+                            .align(Alignment.Center)
+                            .clip(RoundedVinylShape)
+                            .rotate(miniRotation.value)
+                    )
+                }
 
                 Spacer(modifier = Modifier.width(12.dp))
 

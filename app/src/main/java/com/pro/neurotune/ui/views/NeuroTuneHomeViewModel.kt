@@ -27,7 +27,6 @@ import javax.inject.Inject
 
 enum class HomeTab {
     ALL,
-    FAVORITES,
     PLAYLISTS
 }
 
